@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PageKey } from '../types'
 import { formatDate, todayISO } from '../lib/format'
@@ -5,39 +6,23 @@ import { Icon } from './ui'
 import type { IconName } from './ui'
 
 export const NAV_ITEMS: { key: PageKey; label: string; short: string; icon: IconName }[] = [
-  { key: 'ringkasan', label: 'Ringkasan', short: 'Ringkasan', icon: 'dashboard' },
-  { key: 'obat', label: 'Daftar obat', short: 'Obat', icon: 'pill' },
-  { key: 'pasien', label: 'Orang sakit', short: 'Pasien', icon: 'users' },
-  { key: 'pemakaian', label: 'Pemakaian', short: 'Pakai', icon: 'usage' },
-  { key: 'struk', label: 'Struk pembelian', short: 'Struk', icon: 'receipt' },
-  { key: 'cadangan', label: 'Cadangan data', short: 'Data', icon: 'download' },
+  { key: 'hari-ini', label: 'Hari ini', short: 'Hari ini', icon: 'dashboard' },
+  { key: 'obat', label: 'Obat', short: 'Obat', icon: 'pill' },
+  { key: 'riwayat', label: 'Riwayat', short: 'Riwayat', icon: 'usage' },
 ]
 
 const PAGE_META: Record<PageKey, { title: string; subtitle: string }> = {
-  ringkasan: {
-    title: 'Ringkasan divisi',
-    subtitle: 'Kondisi obat dan orang sakit hari ini.',
-  },
-  obat: {
-    title: 'Daftar obat',
-    subtitle: 'Stok obat UKS, batas minimum, dan penambahan stok.',
-  },
-  pasien: {
-    title: 'Daftar orang sakit',
-    subtitle: 'Catat yang sakit, beri obat, dan tandai sembuh.',
-  },
-  pemakaian: {
-    title: 'Pemakaian obat',
-    subtitle: 'Riwayat obat keluar; batalkan bila salah catat.',
-  },
-  struk: {
-    title: 'Struk pembelian',
-    subtitle: 'Belanja obat per bulan beserta rekapnya.',
-  },
-  cadangan: {
-    title: 'Cadangan data',
-    subtitle: 'Simpan semua data ke file JSON dan pulihkan kembali.',
-  },
+  'hari-ini': { title: 'Hari ini', subtitle: 'Kunjungan dan stok obat.' },
+  obat: { title: 'Obat', subtitle: 'Sisa stok dan isi ulang.' },
+  riwayat: { title: 'Riwayat', subtitle: 'Obat keluar dan belanja.' },
+  cadangan: { title: 'Cadangan data', subtitle: 'Simpan dan pulihkan dari file JSON.' },
+}
+
+function initials(email: string): string {
+  const name = email.split('@')[0] ?? ''
+  const parts = name.split(/[._-]/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return name.slice(0, 2).toUpperCase() || 'OS'
 }
 
 interface LayoutProps {
@@ -60,6 +45,26 @@ export function Layout({
   children,
 }: LayoutProps) {
   const meta = PAGE_META[page]
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
 
   return (
     <div className="app">
@@ -98,23 +103,50 @@ export function Layout({
       <div className="main">
         <header className="topbar">
           <div>
-            <div className="mobile-brand">
-              <div className="brand-logo brand-logo-sm">
-                <Icon name="cross" size={15} />
-              </div>
-              <span>Divisi Kesehatan OSIS</span>
-            </div>
             <h1>{meta.title}</h1>
             <p>{meta.subtitle}</p>
           </div>
           <div className="topbar-actions">
             <span className="date-pill">{formatDate(todayISO())}</span>
-            <span className="account-chip" title={userEmail}>
-              {userEmail}
-            </span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onSignOut}>
-              Keluar
-            </button>
+            <div className="account-wrap" ref={menuRef}>
+              <button
+                type="button"
+                className="account-btn"
+                onClick={() => setMenuOpen((open) => !open)}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                aria-label="Menu akun"
+              >
+                {initials(userEmail)}
+              </button>
+              {menuOpen && (
+                <div className="account-menu" role="menu">
+                  <span className="account-email" title={userEmail}>
+                    {userEmail}
+                  </span>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onNavigate('cadangan')
+                    }}
+                  >
+                    <Icon name="download" size={15} /> Cadangan data
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onSignOut()
+                    }}
+                  >
+                    <Icon name="close" size={15} /> Keluar
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

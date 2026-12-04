@@ -43,6 +43,17 @@ export interface PatientInput {
   note: string
 }
 
+export interface VisitInput {
+  name: string
+  className: string
+  complaint: string
+  startedAt: string
+  medicineId?: string
+  qty?: number
+  date?: string
+  note?: string
+}
+
 export interface GiveInput {
   patientId: string
   medicineId: string
@@ -73,6 +84,7 @@ interface StoreValue {
   updateMedicine: (id: string, input: MedicineInput) => Result
   deleteMedicine: (id: string) => Result
   addPatient: (input: PatientInput) => Result
+  addVisit: (input: VisitInput) => Result
   updatePatient: (id: string, input: PatientInput) => Result
   deletePatient: (id: string) => Result
   recoverPatient: (id: string) => Result
@@ -328,6 +340,75 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [run],
   )
 
+  // Kunjungan baru: satu pasien dan satu pemakaian obat disimpan sekaligus supaya
+  // stok dan riwayat tidak pernah terpisah.
+  const addVisit = useCallback(
+    (input: VisitInput): Result => {
+      const name = input.name.trim()
+      if (!name) return fail('Nama orang sakit wajib diisi.')
+      const patient: Patient = {
+        id: uid(),
+        name,
+        className: input.className.trim() || '—',
+        complaint: input.complaint.trim() || '—',
+        startedAt: input.startedAt || todayISO(),
+        status: 'aktif',
+        recoveredAt: null,
+        note: '',
+      }
+      const medicine = input.medicineId
+        ? (stateRef.current.medicines.find((item) => item.id === input.medicineId) ?? null)
+        : null
+      if (input.medicineId && !medicine) return fail('Obat tidak ditemukan.')
+
+      let usage: Usage | null = null
+      let nextStock = 0
+      if (medicine) {
+        const qty = toInt(input.qty ?? 0)
+        if (qty === null || qty <= 0) return fail('Jumlah obat harus lebih dari 0.')
+        if (qty > medicine.stock) {
+          return fail(`Stok ${medicine.name} tinggal ${medicine.stock} ${medicine.unit}. Tidak cukup.`)
+        }
+        usage = {
+          id: uid(),
+          patientId: patient.id,
+          medicineId: medicine.id,
+          qty,
+          date: input.date || todayISO(),
+          note: (input.note ?? '').trim(),
+        }
+        nextStock = medicine.stock - qty
+      }
+
+      setState((prev) => ({
+        ...prev,
+        patients: [patient, ...prev.patients],
+        usages: usage ? [usage, ...prev.usages] : prev.usages,
+        medicines: medicine
+          ? prev.medicines.map((item) =>
+              item.id === medicine.id ? { ...item, stock: nextStock } : item,
+            )
+          : prev.medicines,
+      }))
+
+      const givenUsage = usage
+      run(async () => {
+        await savePatient(patient)
+        if (givenUsage && medicine) {
+          await saveUsage(givenUsage)
+          await setStock(medicine.id, nextStock)
+        }
+      }, givenUsage ? `Kunjungan ${patient.name}` : `Pencatatan ${patient.name}`)
+
+      return givenUsage && medicine
+        ? ok(
+            `${patient.name} dicatat, ${givenUsage.qty} ${medicine.unit} ${medicine.name} diberikan.`,
+          )
+        : ok(`${patient.name} dicatat.`)
+    },
+    [run],
+  )
+
   const updatePatient = useCallback(
     (id: string, input: PatientInput): Result => {
       const current = stateRef.current.patients.find((patient) => patient.id === id)
@@ -574,6 +655,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     updateMedicine,
     deleteMedicine,
     addPatient,
+    addVisit,
     updatePatient,
     deletePatient,
     recoverPatient,

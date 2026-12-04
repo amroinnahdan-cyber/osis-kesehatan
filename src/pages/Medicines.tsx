@@ -1,64 +1,57 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { Intent, Medicine, Result } from '../types'
+import type { Medicine, Result } from '../types'
 import { UNIT_SUGGESTIONS } from '../types'
 import { useStore } from '../lib/store'
 import type { MedicineInput } from '../lib/store'
-import {
-  formatDate,
-  rupiah,
-  stockLabel,
-  stockStatus,
-  stockTone,
-} from '../lib/format'
-import type { StockStatus } from '../lib/format'
+import { formatDate, rupiah, stockLabel, stockStatus, stockTone } from '../lib/format'
 import { Badge, Confirm, EmptyState, Field, Icon, Modal, useToast } from '../components/ui'
+import { QuickStockForm } from '../components/QuickStockForm'
 
-interface MedicinesProps {
-  intent: Intent | null
-  clearIntent: () => void
-  onAddStock: (medicineId: string) => void
-}
+type Filter = 'semua' | 'perlu' | 'habis'
 
-export function Medicines({ intent, clearIntent, onAddStock }: MedicinesProps) {
+export function Medicines() {
   const { state, addMedicine, updateMedicine, deleteMedicine } = useStore()
   const toast = useToast()
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<'semua' | StockStatus>('semua')
-  const [sort, setSort] = useState<'nama' | 'stok'>('nama')
+  const [filter, setFilter] = useState<Filter>('semua')
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Medicine | null>(null)
   const [deleting, setDeleting] = useState<Medicine | null>(null)
-
-  useEffect(() => {
-    if (intent?.kind !== 'new-medicine') return
-    setEditing(null)
-    setFormOpen(true)
-    clearIntent()
-  }, [intent, clearIntent])
+  const [stockFor, setStockFor] = useState<string | null>(null)
 
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase()
+    const weight = { habis: 0, menipis: 1, aman: 2 }
     return state.medicines
       .filter((medicine) => {
         if (query && !medicine.name.toLowerCase().includes(query)) return false
-        if (filter !== 'semua' && stockStatus(medicine) !== filter) return false
+        const status = stockStatus(medicine)
+        if (filter === 'habis' && status !== 'habis') return false
+        if (filter === 'perlu' && status === 'aman') return false
         return true
       })
-      .sort((a, b) =>
-        sort === 'nama'
-          ? a.name.localeCompare(b.name)
-          : a.stock - b.stock || a.name.localeCompare(b.name),
+      .sort(
+        (a, b) =>
+          weight[stockStatus(a)] - weight[stockStatus(b)] || a.name.localeCompare(b.name),
       )
-  }, [state.medicines, search, filter, sort])
+  }, [state.medicines, search, filter])
 
   const counts = useMemo(() => {
-    const result = { aman: 0, menipis: 0, habis: 0 }
+    const result = { perlu: 0, habis: 0 }
     for (const medicine of state.medicines) {
-      result[stockStatus(medicine)] += 1
+      const status = stockStatus(medicine)
+      if (status === 'habis') {
+        result.habis += 1
+        result.perlu += 1
+      } else if (status === 'menipis') {
+        result.perlu += 1
+      }
     }
     return result
   }, [state.medicines])
+
+  const stockMedicine = state.medicines.find((medicine) => medicine.id === stockFor) ?? null
 
   function openNew() {
     setEditing(null)
@@ -79,16 +72,11 @@ export function Medicines({ intent, clearIntent, onAddStock }: MedicinesProps) {
     return editing ? updateMedicine(editing.id, input) : addMedicine(input)
   }
 
-  function handleSaved(message: string) {
-    closeForm()
-    toast(message)
-  }
-
   return (
     <div className="page">
       <section className="panel">
         <div className="panel-head">
-          <h2 className="panel-title">Stok obat UKS</h2>
+          <h2 className="panel-title">Stok obat</h2>
           <button type="button" className="btn btn-primary" onClick={openNew}>
             <Icon name="plus" size={15} /> Tambah obat
           </button>
@@ -116,17 +104,10 @@ export function Medicines({ intent, clearIntent, onAddStock }: MedicinesProps) {
               </button>
               <button
                 type="button"
-                className={`chip${filter === 'aman' ? ' is-active' : ''}`}
-                onClick={() => setFilter('aman')}
+                className={`chip${filter === 'perlu' ? ' is-active' : ''}`}
+                onClick={() => setFilter('perlu')}
               >
-                Aman · {counts.aman}
-              </button>
-              <button
-                type="button"
-                className={`chip${filter === 'menipis' ? ' is-active' : ''}`}
-                onClick={() => setFilter('menipis')}
-              >
-                Menipis · {counts.menipis}
+                Perlu dibeli · {counts.perlu}
               </button>
               <button
                 type="button"
@@ -136,18 +117,6 @@ export function Medicines({ intent, clearIntent, onAddStock }: MedicinesProps) {
                 Habis · {counts.habis}
               </button>
             </div>
-            <label className="inline-field">
-              <span>Urutkan</span>
-              <select
-                className="select"
-                value={sort}
-                onChange={(event) => setSort(event.target.value === 'stok' ? 'stok' : 'nama')}
-                aria-label="Urutkan obat"
-              >
-                <option value="nama">Nama obat</option>
-                <option value="stok">Stok terendah</option>
-              </select>
-            </label>
           </div>
         </div>
 
@@ -155,7 +124,7 @@ export function Medicines({ intent, clearIntent, onAddStock }: MedicinesProps) {
           <div className="panel-body">
             <EmptyState
               title="Belum ada obat"
-              description="Catat obat yang tersedia di UKS beserta stok awal dan batas minimumnya."
+              description="Catat obat yang ada di UKS beserta stok dan batas menipisnya."
               action={
                 <button type="button" className="btn btn-primary" onClick={openNew}>
                   <Icon name="plus" size={15} /> Tambah obat
@@ -165,79 +134,65 @@ export function Medicines({ intent, clearIntent, onAddStock }: MedicinesProps) {
           </div>
         ) : visible.length === 0 ? (
           <div className="panel-body">
-            <p className="muted-text">Tidak ada obat yang cocok dengan pencarian atau filter.</p>
+            <p className="muted-text">Tidak ada obat yang cocok.</p>
           </div>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Nama obat</th>
-                  <th>Satuan</th>
-                  <th className="num">Stok</th>
-                  <th className="num">Minimum</th>
-                  <th>Status</th>
-                  <th>Harga</th>
-                  <th aria-label="Aksi" />
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((medicine) => {
-                  const status = stockStatus(medicine)
-                  return (
-                    <tr key={medicine.id}>
-                      <td>
-                        <span className="cell-strong">{medicine.name}</span>
-                        <span className="cell-sub">Dicatat {formatDate(medicine.createdAt)}</span>
-                      </td>
-                      <td>{medicine.unit}</td>
-                      <td className="num cell-strong">{medicine.stock}</td>
-                      <td className="num">{medicine.minStock}</td>
-                      <td>
-                        <Badge tone={stockTone(status)}>{stockLabel(status)}</Badge>
-                      </td>
-                      <td>{medicine.price === null ? '—' : rupiah(medicine.price)}</td>
-                      <td>
-                        <div className="table-actions">
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => onAddStock(medicine.id)}
-                          >
-                            <Icon name="plus" size={13} /> Tambah stok
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Edit"
-                            aria-label={`Edit ${medicine.name}`}
-                            onClick={() => openEdit(medicine)}
-                          >
-                            <Icon name="edit" size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn danger"
-                            title="Hapus"
-                            aria-label={`Hapus ${medicine.name}`}
-                            onClick={() => setDeleting(medicine)}
-                          >
-                            <Icon name="trash" size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ul className="med-list">
+            {visible.map((medicine) => {
+              const status = stockStatus(medicine)
+              return (
+                <li className="med-row" key={medicine.id}>
+                  <div className="med-name">
+                    <strong>{medicine.name}</strong>
+                    <span className="med-sub">
+                      dicatat {formatDate(medicine.createdAt)}
+                      {medicine.price === null ? '' : ` · ${rupiah(medicine.price)} / ${medicine.unit}`}
+                    </span>
+                  </div>
+                  <div className="med-qty">
+                    <strong>{medicine.stock}</strong>
+                    <span>{medicine.unit}</span>
+                  </div>
+                  <div className="med-status">
+                    <Badge tone={stockTone(status)}>{stockLabel(status)}</Badge>
+                  </div>
+                  <div className="med-actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setStockFor(medicine.id)}
+                    >
+                      <Icon name="plus" size={13} /> stok
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title="Ubah"
+                      aria-label={`Ubah ${medicine.name}`}
+                      onClick={() => openEdit(medicine)}
+                    >
+                      <Icon name="edit" size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      title="Hapus"
+                      aria-label={`Hapus ${medicine.name}`}
+                      onClick={() => setDeleting(medicine)}
+                    >
+                      <Icon name="trash" size={15} />
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
         )}
       </section>
 
       <Modal
         open={formOpen}
-        title={editing ? 'Edit obat' : 'Tambah obat'}
+        title={editing ? 'Ubah obat' : 'Tambah obat'}
         subtitle="Stok dipakai saat memberi obat ke orang sakit."
         onClose={closeForm}
         size="md"
@@ -247,14 +202,36 @@ export function Medicines({ intent, clearIntent, onAddStock }: MedicinesProps) {
           initial={editing}
           onCancel={closeForm}
           onSave={save}
-          onSuccess={handleSaved}
+          onSuccess={(message) => {
+            closeForm()
+            toast(message)
+          }}
         />
+      </Modal>
+
+      <Modal
+        open={stockMedicine !== null}
+        title="Tambah stok"
+        subtitle={stockMedicine ? `${stockMedicine.name} · ${stockMedicine.unit}` : undefined}
+        onClose={() => setStockFor(null)}
+        size="md"
+      >
+        {stockMedicine && (
+          <QuickStockForm
+            medicine={stockMedicine}
+            onCancel={() => setStockFor(null)}
+            onSaved={(message) => {
+              setStockFor(null)
+              toast(message)
+            }}
+          />
+        )}
       </Modal>
 
       <Confirm
         open={deleting !== null}
         title="Hapus obat?"
-        message={`Hapus "${deleting?.name ?? ''}" dari daftar obat? Obat yang sudah punya riwayat tidak bisa dihapus.`}
+        message={`Hapus "${deleting?.name ?? ''}" dari daftar? Obat yang sudah punya riwayat tidak bisa dihapus.`}
         confirmLabel="Hapus obat"
         onClose={() => setDeleting(null)}
         onConfirm={() => {
@@ -295,7 +272,7 @@ function MedicineForm({ initial, onCancel, onSave, onSuccess }: MedicineFormProp
       return
     }
     if (!Number.isFinite(minStockNumber) || minStockNumber < 0) {
-      setError('Stok minimum harus angka 0 atau lebih.')
+      setError('Batas menipis harus angka 0 atau lebih.')
       return
     }
     if (priceNumber !== null && (!Number.isFinite(priceNumber) || priceNumber < 0)) {
@@ -320,7 +297,7 @@ function MedicineForm({ initial, onCancel, onSave, onSuccess }: MedicineFormProp
   return (
     <form className="form-grid" onSubmit={handleSubmit}>
       <div className="span-2">
-        <Field label="Nama obat" required>
+        <Field label="Nama obat">
           <input
             className="input"
             value={name}
@@ -332,7 +309,7 @@ function MedicineForm({ initial, onCancel, onSave, onSuccess }: MedicineFormProp
         </Field>
       </div>
 
-      <Field label="Satuan" required hint="Bisa ketik sendiri bila berbeda.">
+      <Field label="Satuan" hint="Bisa ketik sendiri bila berbeda.">
         <input
           className="input"
           list="unit-options"
@@ -348,13 +325,8 @@ function MedicineForm({ initial, onCancel, onSave, onSuccess }: MedicineFormProp
       </datalist>
 
       <Field
-        label={initial ? 'Stok saat ini' : 'Stok awal'}
-        required
-        hint={
-          initial
-            ? 'Ubah untuk menyesuaikan stok fisik (stok opname).'
-            : 'Jumlah yang tersedia saat obat dicatat.'
-        }
+        label={initial ? 'Stok sekarang' : 'Stok awal'}
+        hint={initial ? 'Ubah bila setelah stok dihitung ulang.' : 'Jumlah yang ada saat dicatat.'}
       >
         <input
           className="input"
@@ -367,7 +339,7 @@ function MedicineForm({ initial, onCancel, onSave, onSuccess }: MedicineFormProp
         />
       </Field>
 
-      <Field label="Stok minimum" required hint="Batas peringatan stok menipis.">
+      <Field label="Batas menipis" hint="Peringatan muncul bila sisa sama atau di bawah angka ini.">
         <input
           className="input"
           type="number"
@@ -379,7 +351,7 @@ function MedicineForm({ initial, onCancel, onSave, onSuccess }: MedicineFormProp
         />
       </Field>
 
-      <Field label="Harga satuan" hint="Opsional, dipakai untuk total struk pembelian.">
+      <Field label="Harga satuan" hint="Opsional, dipakai untuk rekap belanja.">
         <input
           className="input"
           type="number"

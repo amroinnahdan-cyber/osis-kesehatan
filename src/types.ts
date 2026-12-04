@@ -1,5 +1,7 @@
 export const UNIT_SUGGESTIONS = ['Tablet', 'Kapsul', 'Botol', 'Sachet', 'Tube']
 
+export const COMPLAINT_SUGGESTIONS = ['Pusing', 'Demam', 'Maag', 'Batuk', 'Luka', 'Lainnya']
+
 export interface Medicine {
   id: string
   name: string
@@ -55,13 +57,9 @@ export interface AppState {
   purchases: Purchase[]
 }
 
-export type PageKey = 'ringkasan' | 'obat' | 'pasien' | 'pemakaian' | 'struk' | 'cadangan'
+export type PageKey = 'hari-ini' | 'obat' | 'riwayat' | 'cadangan'
 
-export type Intent =
-  | { kind: 'new-medicine' }
-  | { kind: 'new-patient' }
-  | { kind: 'new-purchase'; medicineId?: string }
-  | { kind: 'give'; patientId: string }
+export type HistoryTab = 'keluar' | 'belanja'
 
 export interface Result {
   ok: boolean
