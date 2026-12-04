@@ -126,6 +126,8 @@ function readPurchase(value: unknown, index: number): Purchase {
     supplier: text(item.supplier) || '—',
     items,
     note: text(item.note),
+    // Jalur foto struk ikut disimpan supaya tidak hilang setelah cadangan dipulihkan.
+    receiptPath: text(item.receiptPath) || null,
   }
 }
 

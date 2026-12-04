@@ -15,6 +15,9 @@ import { buildBackup, parseBackup } from './backup'
 import { supabase, supabaseConfigured } from './supabase'
 import {
   fetchState,
+  removeReceiptFile,
+  signedReceiptUrl,
+  uploadReceiptFile,
   removeMedicineRow,
   removePatientRow,
   removePurchaseRow,
@@ -67,6 +70,7 @@ export interface PurchaseInput {
   supplier: string
   note: string
   items: PurchaseItem[]
+  receiptPath?: string | null
 }
 
 interface StoreValue {
@@ -92,6 +96,9 @@ interface StoreValue {
   cancelUsage: (id: string) => Result
   addPurchase: (input: PurchaseInput) => Result
   deletePurchase: (id: string) => Result
+  uploadReceipt: (file: File) => Promise<Result & { path?: string }>
+  discardReceipt: (path: string) => void
+  receiptUrl: (path: string) => Promise<string | null>
 }
 
 const StoreContext = createContext<StoreValue | null>(null)
@@ -556,6 +563,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         supplier: input.supplier.trim() || '—',
         items,
         note: input.note.trim(),
+        receiptPath: input.receiptPath ?? null,
       }
       const additions = new Map<string, number>()
       for (const item of items) {
@@ -615,6 +623,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }))
       run(async () => {
         await removePurchaseRow(id)
+        if (purchase.receiptPath) {
+          try {
+            await removeReceiptFile(purchase.receiptPath)
+          } catch {
+            // Foto yang gagal dihapus tidak boleh membatalkan penghapusan struknya.
+          }
+        }
         for (const [medicineId, stock] of nextStock) {
           await setStock(medicineId, stock)
         }
@@ -623,6 +638,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     [run],
   )
+
+  const uploadReceipt = useCallback(
+    async (file: File): Promise<Result & { path?: string }> => {
+      try {
+        const path = await uploadReceiptFile(file)
+        return { ...ok('Foto struk terunggah.'), path }
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'Foto struk gagal diunggah.')
+      }
+    },
+    [],
+  )
+
+  const discardReceipt = useCallback((path: string) => {
+    void removeReceiptFile(path).catch(() => undefined)
+  }, [])
+
+  const receiptUrl = useCallback(async (path: string): Promise<string | null> => {
+    try {
+      return await signedReceiptUrl(path)
+    } catch {
+      return null
+    }
+  }, [])
 
   const exportData = useCallback((): string => buildBackup(stateRef.current), [])
 
@@ -663,6 +702,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     cancelUsage,
     addPurchase,
     deletePurchase,
+    uploadReceipt,
+    discardReceipt,
+    receiptUrl,
   }
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>

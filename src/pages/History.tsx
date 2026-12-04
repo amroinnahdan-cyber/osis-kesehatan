@@ -226,6 +226,7 @@ export function History({ initialTab = 'keluar' }: HistoryProps) {
                         <span>
                           {purchase.code} · {formatDate(purchase.date)} ·{' '}
                           {purchase.items.reduce((sum, item) => sum + item.qty, 0)} unit
+                          {purchase.receiptPath ? ' · ada foto' : ''}
                         </span>
                       </div>
                       <div className="list-actions">
@@ -294,6 +295,7 @@ export function History({ initialTab = 'keluar' }: HistoryProps) {
         {detail ? (
           <>
             <Receipt purchase={detail} medicines={state.medicines} />
+            {detail.receiptPath && <ReceiptPhoto path={detail.receiptPath} />}
             <p className="muted-text receipt-hint">
               Untuk mengubah isi struk, hapus struk ini lalu buat struk baru.
             </p>
@@ -326,7 +328,7 @@ export function History({ initialTab = 'keluar' }: HistoryProps) {
         title="Hapus struk?"
         message={
           deleting
-            ? `Struk ${deleting.code} dihapus dan stok obat pada struk ini dikurangi kembali.`
+            ? `Struk ${deleting.code} dihapus, foto struknya ikut dihapus, dan stok obat pada struk ini dikurangi kembali.`
             : ''
         }
         confirmLabel="Hapus struk"
@@ -338,6 +340,44 @@ export function History({ initialTab = 'keluar' }: HistoryProps) {
           setDeleting(null)
         }}
       />
+    </div>
+  )
+}
+
+function ReceiptPhoto({ path }: { path: string }) {
+  const { receiptUrl } = useStore()
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void receiptUrl(path).then((result) => {
+      if (!active) return
+      if (result) setUrl(result)
+      else setFailed(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [path, receiptUrl])
+
+  return (
+    <div className="receipt-photo">
+      <span className="field-label">Foto struk asli</span>
+      {failed ? (
+        <p className="muted-text">Foto tidak bisa dimuat. Coba buka struk ini lagi.</p>
+      ) : url ? (
+        <>
+          <a href={url} target="_blank" rel="noreferrer">
+            <img src={url} alt="Foto struk pembelian" />
+          </a>
+          <a href={url} target="_blank" rel="noreferrer">
+            Buka gambar ukuran penuh
+          </a>
+        </>
+      ) : (
+        <p className="muted-text">Memuat foto…</p>
+      )}
     </div>
   )
 }

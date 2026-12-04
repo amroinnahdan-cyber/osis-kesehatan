@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { useStore } from '../lib/store'
 import { rupiah, todayISO } from '../lib/format'
 import { Field, Icon } from './ui'
+import { ReceiptPhotoPicker } from './ReceiptPhotoPicker'
 
 interface PurchaseRow {
   key: string
@@ -22,7 +23,7 @@ function parseNumber(value: string): number {
 }
 
 export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseFormProps) {
-  const { state, addPurchase } = useStore()
+  const { state, addPurchase, uploadReceipt, discardReceipt } = useStore()
   const sequence = useRef(0)
 
   function makeRow(medicineId = ''): PurchaseRow {
@@ -53,6 +54,8 @@ export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseForm
     }
     return [{ key: 'row-new', medicineId: '', qty: '', unitPrice: '' }]
   })
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   function updateRow(key: string, patch: Partial<PurchaseRow>) {
@@ -81,7 +84,7 @@ export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseForm
 
   const total = rows.reduce((sum, row) => sum + rowSubtotal(row), 0)
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     const items = rows
@@ -95,12 +98,35 @@ export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseForm
       setError('Pilih minimal satu obat dan isi jumlahnya.')
       return
     }
-    const result = addPurchase({ date: date || todayISO(), supplier, note, items })
-    if (!result.ok) {
-      setError(result.message)
-      return
+
+    setSaving(true)
+    let receiptPath: string | null = null
+    try {
+      if (photo) {
+        const upload = await uploadReceipt(photo)
+        if (!upload.ok || !upload.path) {
+          setError(upload.message)
+          return
+        }
+        receiptPath = upload.path
+      }
+
+      const result = addPurchase({
+        date: date || todayISO(),
+        supplier,
+        note,
+        items,
+        receiptPath,
+      })
+      if (!result.ok) {
+        if (receiptPath) discardReceipt(receiptPath)
+        setError(result.message)
+        return
+      }
+      onSaved(result.message, date || todayISO())
+    } finally {
+      setSaving(false)
     }
-    onSaved(result.message, date || todayISO())
   }
 
   if (state.medicines.length === 0) {
@@ -116,7 +142,7 @@ export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseForm
 
   return (
     <form className="form-grid" onSubmit={handleSubmit}>
-      <Field label="Tanggal pembelian" required>
+      <Field label="Tanggal pembelian">
         <input
           className="input"
           type="date"
@@ -126,7 +152,7 @@ export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseForm
         />
       </Field>
 
-      <Field label="Supplier / apotek">
+      <Field label="Dibeli di">
         <input
           className="input"
           value={supplier}
@@ -202,6 +228,12 @@ export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseForm
       </div>
 
       <div className="span-2">
+        <Field label="Foto struk" hint="Opsional. JPG/PNG/WebP, maksimal 5 MB.">
+          <ReceiptPhotoPicker photo={photo} onChange={setPhoto} onError={setError} />
+        </Field>
+      </div>
+
+      <div className="span-2">
         <Field label="Catatan" hint="Opsional: nomor nota, diskon, dan lain-lain.">
           <input
             className="input"
@@ -220,11 +252,11 @@ export function PurchaseForm({ seedMedicineId, onCancel, onSaved }: PurchaseForm
       {error && <p className="form-error span-2">{error}</p>}
 
       <div className="modal-inline-foot span-2">
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
+        <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={saving}>
           Batal
         </button>
-        <button type="submit" className="btn btn-primary">
-          Simpan struk
+        <button type="submit" className="btn btn-primary" disabled={saving}>
+          {saving ? 'Menyimpan…' : 'Simpan struk'}
         </button>
       </div>
     </form>

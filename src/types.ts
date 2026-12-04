@@ -47,6 +47,8 @@ export interface Purchase {
   supplier: string
   items: PurchaseItem[]
   note: string
+  /** Jalur foto struk asli di Storage (bucket "struk"). */
+  receiptPath?: string | null
 }
 
 export interface AppState {

@@ -43,6 +43,7 @@ interface PurchaseRow {
   supplier: string | null
   items: Purchase['items']
   note: string | null
+  receipt_path?: string | null
 }
 
 async function selectAll<T>(table: string): Promise<T[]> {
@@ -95,6 +96,7 @@ function toPurchase(row: PurchaseRow): Purchase {
     supplier: row.supplier ?? '—',
     items: Array.isArray(row.items) ? row.items : [],
     note: row.note ?? '',
+    receiptPath: row.receipt_path ?? null,
   }
 }
 
@@ -184,17 +186,54 @@ export async function removeUsageRow(id: string): Promise<void> {
 }
 
 export async function savePurchase(purchase: Purchase): Promise<void> {
-  const { error } = await client()
-    .from('purchases')
-    .upsert({
-      id: purchase.id,
-      code: purchase.code,
-      date: purchase.date || null,
-      supplier: purchase.supplier,
-      items: purchase.items,
-      note: purchase.note,
-    })
+  const payload: Record<string, unknown> = {
+    id: purchase.id,
+    code: purchase.code,
+    date: purchase.date || null,
+    supplier: purchase.supplier,
+    items: purchase.items,
+    note: purchase.note,
+  }
+  // Kolom receipt_path hanya dikirim bila ada isinya, supaya struk tanpa foto tetap
+  // bisa disimpan walaupun migrasi foto belum dijalankan di database.
+  if (purchase.receiptPath) payload.receipt_path = purchase.receiptPath
+  const { error } = await client().from('purchases').upsert(payload)
   check(error)
+}
+
+export const RECEIPT_BUCKET = 'struk'
+
+function receiptError(message: string): string {
+  const lower = message.toLowerCase()
+  if (lower.includes('bucket not found')) {
+    return 'Penyimpanan foto struk belum disiapkan. Jalankan supabase/foto-struk.sql di SQL Editor Supabase.'
+  }
+  if (lower.includes('maximum allowed size')) return 'Ukuran gambar melebihi batas penyimpanan Supabase.'
+  return message
+}
+
+export async function uploadReceiptFile(file: File): Promise<string> {
+  const extension =
+    (file.name.split('.').pop() ?? '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+  const folder = new Date().toISOString().slice(0, 7)
+  const path = `${folder}/${crypto.randomUUID()}.${extension}`
+  const { error } = await client()
+    .storage.from(RECEIPT_BUCKET)
+    .upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false })
+  if (error) throw new Error(receiptError(error.message))
+  return path
+}
+
+export async function removeReceiptFile(path: string): Promise<void> {
+  const { error } = await client().storage.from(RECEIPT_BUCKET).remove([path])
+  if (error) throw new Error(error.message)
+}
+
+export async function signedReceiptUrl(path: string): Promise<string> {
+  const { data, error } = await client().storage.from(RECEIPT_BUCKET).createSignedUrl(path, 600)
+  if (error) throw new Error(error.message)
+  if (!data?.signedUrl) throw new Error('Tautan foto struk tidak tersedia.')
+  return data.signedUrl
 }
 
 export async function removePurchaseRow(id: string): Promise<void> {

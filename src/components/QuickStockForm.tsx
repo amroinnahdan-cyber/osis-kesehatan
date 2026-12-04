@@ -3,7 +3,8 @@ import type { FormEvent } from 'react'
 import type { Medicine } from '../types'
 import { useStore } from '../lib/store'
 import { rupiah, todayISO } from '../lib/format'
-import { Field } from './ui'
+import { Field, Icon } from './ui'
+import { ReceiptPhotoPicker } from './ReceiptPhotoPicker'
 
 interface QuickStockFormProps {
   medicine: Medicine
@@ -12,13 +13,15 @@ interface QuickStockFormProps {
 }
 
 export function QuickStockForm({ medicine, onCancel, onSaved }: QuickStockFormProps) {
-  const { addPurchase } = useStore()
+  const { addPurchase, uploadReceipt, discardReceipt } = useStore()
   const [qty, setQty] = useState('1')
   const [date, setDate] = useState(todayISO())
   const [price, setPrice] = useState(
     medicine.price === null ? '' : String(medicine.price),
   )
   const [supplier, setSupplier] = useState('')
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   const qtyNumber = Number(qty.replace(',', '.'))
@@ -28,7 +31,7 @@ export function QuickStockForm({ medicine, onCancel, onSaved }: QuickStockFormPr
     setQty(String(Math.max(1, next)))
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     if (!Number.isFinite(qtyNumber) || qtyNumber <= 0) {
@@ -39,19 +42,37 @@ export function QuickStockForm({ medicine, onCancel, onSaved }: QuickStockFormPr
       setError('Harga harus angka 0 atau lebih, atau dikosongkan.')
       return
     }
-    const result = addPurchase({
-      date: date || todayISO(),
-      supplier,
-      note: 'Isi ulang stok',
-      items: [{ medicineId: medicine.id, qty: qtyNumber, unitPrice: priceNumber }],
-    })
-    if (!result.ok) {
-      setError(result.message)
-      return
+
+    setSaving(true)
+    let receiptPath: string | null = null
+    try {
+      if (photo) {
+        const upload = await uploadReceipt(photo)
+        if (!upload.ok || !upload.path) {
+          setError(upload.message)
+          return
+        }
+        receiptPath = upload.path
+      }
+
+      const result = addPurchase({
+        date: date || todayISO(),
+        supplier,
+        note: 'Isi ulang stok',
+        items: [{ medicineId: medicine.id, qty: qtyNumber, unitPrice: priceNumber }],
+        receiptPath,
+      })
+      if (!result.ok) {
+        if (receiptPath) discardReceipt(receiptPath)
+        setError(result.message)
+        return
+      }
+      onSaved(
+        `${qtyNumber} ${medicine.unit} ${medicine.name} masuk, sisa ${medicine.stock + qtyNumber}.`,
+      )
+    } finally {
+      setSaving(false)
     }
-    onSaved(
-      `${qtyNumber} ${medicine.unit} ${medicine.name} masuk, sisa ${medicine.stock + qtyNumber}.`,
-    )
   }
 
   return (
@@ -130,6 +151,12 @@ export function QuickStockForm({ medicine, onCancel, onSaved }: QuickStockFormPr
         />
       </Field>
 
+      <div className="span-2">
+        <Field label="Foto struk" hint="Opsional. JPG/PNG/WebP, maksimal 5 MB.">
+          <ReceiptPhotoPicker photo={photo} onChange={setPhoto} onError={setError} />
+        </Field>
+      </div>
+
       <p className="field-hint span-2">
         {Number.isFinite(qtyNumber) && qtyNumber > 0
           ? `Sisa setelah diisi: ${medicine.stock + qtyNumber} ${medicine.unit}`
@@ -142,11 +169,15 @@ export function QuickStockForm({ medicine, onCancel, onSaved }: QuickStockFormPr
       {error && <p className="form-error span-2">{error}</p>}
 
       <div className="modal-inline-foot span-2">
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
+        <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={saving}>
           Batal
         </button>
-        <button type="submit" className="btn btn-primary">
-          Tambah stok
+        <button type="submit" className="btn btn-primary" disabled={saving}>
+          {saving ? 'Menyimpan…' : (
+            <>
+              <Icon name="plus" size={14} /> Tambah stok
+            </>
+          )}
         </button>
       </div>
     </form>
