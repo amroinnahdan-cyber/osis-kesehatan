@@ -12,7 +12,7 @@ create table if not exists public.medicines (
   stock integer not null default 0 check (stock >= 0),
   min_stock integer not null default 0 check (min_stock >= 0),
   price integer check (price is null or price >= 0),
-  created_at date not null default current_date
+  created_at date default current_date
 );
 
 create table if not exists public.patients (
@@ -20,7 +20,7 @@ create table if not exists public.patients (
   name text not null,
   class_name text not null default '—',
   complaint text not null default '—',
-  started_at date not null default current_date,
+  started_at date default current_date,
   status text not null default 'aktif' check (status in ('aktif', 'sembuh')),
   recovered_at date,
   note text not null default ''
@@ -31,14 +31,14 @@ create table if not exists public.usages (
   patient_id uuid not null references public.patients (id) on delete restrict,
   medicine_id uuid not null references public.medicines (id) on delete restrict,
   qty integer not null check (qty > 0),
-  date date not null default current_date,
+  date date default current_date,
   note text not null default ''
 );
 
 create table if not exists public.purchases (
   id uuid primary key default gen_random_uuid(),
   code text not null,
-  date date not null default current_date,
+  date date default current_date,
   supplier text not null default '—',
   items jsonb not null default '[]'::jsonb,
   note text not null default ''
@@ -47,6 +47,21 @@ create table if not exists public.purchases (
 create index if not exists usages_date_idx on public.usages (date);
 create index if not exists usages_patient_idx on public.usages (patient_id);
 create index if not exists purchases_date_idx on public.purchases (date);
+
+-- Kolom tanggal sengaja tanpa NOT NULL: src/lib/remote.ts mengirim null saat tanggal
+-- belum ada (mis. dari file cadangan lama) dan membacanya kembali sebagai string kosong.
+alter table public.medicines alter column created_at drop not null;
+alter table public.patients alter column started_at drop not null;
+alter table public.usages alter column date drop not null;
+alter table public.purchases alter column date drop not null;
+
+-- Project Supabase baru tidak lagi memberi hak akses tabel secara otomatis ke role
+-- anon/authenticated. Tanpa blok ini, PostgREST menjawab 42501 "permission denied"
+-- walaupun RLS dan policy sudah benar.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete
+  on public.medicines, public.patients, public.usages, public.purchases
+  to authenticated;
 
 -- Data hanya boleh dibaca dan diubah oleh akun yang sudah masuk.
 alter table public.medicines enable row level security;
